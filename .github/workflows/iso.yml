@@ -9,28 +9,39 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: iso
   cancel-in-progress: false
 
 jobs:
-  # Both architectures name their ISO after the same start time.
   stamp:
     name: Build time
     runs-on: ubuntu-24.04
     outputs:
       stamp: ${{ steps.stamp.outputs.stamp }}
+      ready: ${{ steps.ready.outputs.ready }}
 
     steps:
       - name: Stamp
         id: stamp
         run: echo "stamp=$(date -u +%Y%m%d-%H%M)" >> "$GITHUB_OUTPUT"
 
+      - name: Check APT repository availability
+        id: ready
+        run: |
+          if curl -fsSI "https://vitalo233-eng.github.io/ufish/apt/dists/stonking-nightly/InRelease" >/dev/null 2>&1; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "APT repository is not published on GitHub Pages yet. Build packages will trigger ISO build once published." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   build:
-    name: Debian 13 ${{ matrix.arch }}
+    name: UFish 26.10 ${{ matrix.arch }}
     needs: stamp
+    if: needs.stamp.outputs.ready == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     strategy:
@@ -42,7 +53,7 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     permissions:
-      contents: read
+      contents: write
       id-token: write
       attestations: write
 
@@ -53,14 +64,13 @@ jobs:
           df -h /
 
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
       - name: Name
         env:
           STAMP: ${{ needs.stamp.outputs.stamp }}
         run: |
-          version="$(awk '$1 == "cutefish-desktop" { print $2 }' versions)"
-          echo "NAME=cutefish-$version-nightly-$STAMP-${{ matrix.arch }}" >> "$GITHUB_ENV"
+          echo "NAME=ufish-26.10-nightly-$STAMP-${{ matrix.arch }}" >> "$GITHUB_ENV"
 
       - name: Build ISO
         run: |
@@ -68,13 +78,22 @@ jobs:
             -v "$PWD/iso:/work" \
             -w /work \
             -e NAME \
+            -e DEBIAN_FRONTEND=noninteractive \
             debian:trixie \
             bash -euxo pipefail -c '
               apt-get update
               apt-get install -y --no-install-recommends \
                 apt-utils \
                 ca-certificates \
-                live-build
+                debootstrap \
+                gnupg \
+                live-build \
+                ubuntu-archive-keyring
+
+              # Teach debootstrap about Ubuntu 26.10 (stonking)
+              if [[ ! -e /usr/share/debootstrap/scripts/stonking ]]; then
+                ln -s gutsy /usr/share/debootstrap/scripts/stonking
+              fi
 
               ./build.sh "$NAME"
             '
@@ -87,18 +106,18 @@ jobs:
           {
             echo "## $NAME.iso"
             echo '```'
-            ls -l "$NAME.iso"
+            ls -lh "$NAME.iso"
             cat "$NAME.iso.sha256"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Attest
-        uses: actions/attest-build-provenance@v4
+        uses: actions/attest-build-provenance@v2
         with:
           subject-path: iso/${{ env.NAME }}.iso
 
-      - name: Upload ISO
-        uses: actions/upload-artifact@v7
+      - name: Upload ISO artifact
+        uses: actions/upload-artifact@v4
         with:
           name: ${{ env.NAME }}
           path: |
@@ -108,67 +127,31 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Publish
+      - name: Publish to GitHub Releases
         env:
-          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: auto
-          BUCKET: cutefish-deb
-          KEEP: 1
+          GH_TOKEN: ${{ github.token }}
+          ARCH: ${{ matrix.arch }}
         run: |
-          if [[ -z "$R2_ACCOUNT_ID" ]]; then
-            echo "R2 is not configured; skipping."
-            exit 0
+          TAG="nightly"
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "UFish 26.10 Nightly" \
+              --notes "Nightly Live ISO builds of **UFish 26.10** (based on Ubuntu 26.10 Stonking Stingray + Cutefish Desktop + Firefox)." \
+              --prerelease || true
           fi
-          s3() { aws s3 --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" "$@"; }
 
-          # R2 now and then fails a large multipart upload (InvalidPart, or a
-          # first-byte timeout); the same upload goes through when repeated.
-          for file in "$NAME.iso" "$NAME.iso.sha256" "$NAME.packages"; do
-            for attempt in 1 2 3; do
-              s3 cp "iso/$file" "s3://$BUCKET/iso/nightly/$file" && break
-              if (( attempt == 3 )); then
-                exit 1
-              fi
-              echo "Upload of $file failed; trying again."
-              sleep 30
-            done
+          # Remove older assets for this architecture so only the latest stays
+          old_assets="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets -q ".assets[].name" | grep -E -- "-${ARCH}\.(iso|iso\.sha256|packages)$" || true)"
+          for asset in $old_assets; do
+            [[ "$asset" == "$NAME."* ]] && continue
+            gh release delete-asset "$TAG" "$asset" --repo "$GITHUB_REPOSITORY" --yes || true
           done
-          echo "$NAME" > LATEST
-          s3 cp LATEST "s3://$BUCKET/iso/nightly/LATEST-${{ matrix.arch }}"
 
-          # Only the newest uploads of this architecture stay.
-          s3 ls "s3://$BUCKET/iso/nightly/" | awk '/-${{ matrix.arch }}\.iso$/ { print $1 " " $2 " " $4 }' | sort -r \
-            | tail -n +$((KEEP + 1)) | while read -r _ _ old; do
-                old="${old%.iso}"
-                for file in "$old.iso" "$old.iso.sha256" "$old.packages"; do
-                  s3 rm "s3://$BUCKET/iso/nightly/$file"
-                done
-              done
-          s3 ls "s3://$BUCKET/iso/nightly/"
-
-  # The front page lists the newest ISO of every architecture.
-  pages:
-    name: Front page
-    needs: build
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Publish
-        env:
-          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: auto
-          BUCKET: cutefish-deb
-        run: |
-          if [[ -z "$R2_ACCOUNT_ID" ]]; then
-            echo "R2 is not configured; skipping."
-            exit 0
-          fi
-          web/publish.sh "$BUCKET"
+          # Upload new ISO, checksum, and package list
+          gh release upload "$TAG" \
+            "iso/$NAME.iso" \
+            "iso/$NAME.iso.sha256" \
+            "iso/$NAME.packages" \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber

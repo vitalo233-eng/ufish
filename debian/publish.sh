@@ -6,24 +6,26 @@
 # architecture's binary packages; the sources and the Architecture: all
 # packages come from the first:
 #
-#   debian/publish.sh trixie-nightly repo/          # repo/dists/trixie-nightly
-#                                                   # repo/pool/trixie-nightly
-#   debian/publish.sh --sign trixie-nightly repo/   # signed with the default
-#                                                   # GnuPG secret key
-#   debian/publish.sh trixie-nightly repo/ out/amd64 out/arm64
+#   debian/publish.sh stonking-nightly repo/
+#   debian/publish.sh --sign --binaries-only stonking-nightly repo/ out/amd64 out/arm64
 set -Eeuo pipefail
 
 PACKAGING="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="$PACKAGING/out/debian"
 
 SIGN=false
-if [[ "${1:-}" == "--sign" ]]; then
-  SIGN=true
+BINARIES_ONLY=false
+while [[ "${1:-}" == --* ]]; do
+  case "$1" in
+    --sign) SIGN=true ;;
+    --binaries-only) BINARIES_ONLY=true ;;
+    *) echo "Error: unknown option $1" >&2; exit 1 ;;
+  esac
   shift
-fi
+done
 
 if (( $# < 2 )); then
-  echo "Usage: debian/publish.sh [--sign] SUITE DIRECTORY [OUT...]" >&2
+  echo "Usage: debian/publish.sh [--sign] [--binaries-only] SUITE DIRECTORY [OUT...]" >&2
   exit 1
 fi
 SUITE="$1"
@@ -35,7 +37,10 @@ OUTS=("${@:-$OUT}")
 pool="pool/$SUITE/main"
 dists="dists/$SUITE"
 rm -rf "${ROOT:?}/pool/$SUITE" "${ROOT:?}/$dists"
-mkdir -p "$ROOT/$pool" "$ROOT/$dists/main/source"
+mkdir -p "$ROOT/$pool" "$ROOT/$dists/main"
+if [[ "$BINARIES_ONLY" == false ]]; then
+  mkdir -p "$ROOT/$dists/main/source"
+fi
 
 shopt -s nullglob
 first=true
@@ -52,6 +57,9 @@ for out in "${OUTS[@]}"; do
     while read -r path; do
       # Debug symbols stay out of the repository.
       [[ "$path" == *-dbgsym_* ]] && continue
+      if [[ "$BINARIES_ONLY" == true ]] && [[ "$path" != *.deb ]]; then
+        continue
+      fi
       if [[ "$first" == false ]] && [[ "$path" != *.deb || "$path" == *_all.deb ]]; then
         continue
       fi
@@ -67,21 +75,24 @@ while read -r architecture; do
   ARCHITECTURES+=("$architecture")
 done < <(find "$pool" -name '*.deb' | sed 's/.*_//; s/\.deb$//' | grep -vx all | sort -u)
 
-indexes=("$dists/main/source/Sources")
+indexes=()
 for architecture in "${ARCHITECTURES[@]}"; do
   mkdir -p "$dists/main/binary-$architecture"
   apt-ftparchive --arch "$architecture" packages "$pool" > "$dists/main/binary-$architecture/Packages"
   indexes+=("$dists/main/binary-$architecture/Packages")
 done
-apt-ftparchive sources "$pool" > "$dists/main/source/Sources"
+if [[ "$BINARIES_ONLY" == false ]]; then
+  apt-ftparchive sources "$pool" > "$dists/main/source/Sources"
+  indexes+=("$dists/main/source/Sources")
+fi
 for index in "${indexes[@]}"; do
   xz -k -f "$index"
   gzip -k -f -n "$index"
 done
 
 apt-ftparchive \
-  -o APT::FTPArchive::Release::Origin=Cutefish \
-  -o APT::FTPArchive::Release::Label=Cutefish \
+  -o APT::FTPArchive::Release::Origin=UFish \
+  -o APT::FTPArchive::Release::Label=UFish \
   -o APT::FTPArchive::Release::Suite="$SUITE" \
   -o APT::FTPArchive::Release::Codename="$SUITE" \
   -o APT::FTPArchive::Release::Architectures="${ARCHITECTURES[*]}" \
@@ -93,7 +104,7 @@ mv "$ROOT/Release.tmp" "$dists/Release"
 if [[ "$SIGN" == true ]]; then
   gpg --batch --yes --clearsign -o "$dists/InRelease" "$dists/Release"
   gpg --batch --yes --armor --detach-sign -o "$dists/Release.gpg" "$dists/Release"
-  gpg --batch --yes --armor --export -o "$ROOT/cutefish.asc"
+  gpg --batch --yes --armor --export -o "$ROOT/ufish.asc"
 fi
 
 echo "==> $SUITE (${ARCHITECTURES[*]}): $(find "$pool" -name '*.deb' | wc -l) packages in $ROOT"

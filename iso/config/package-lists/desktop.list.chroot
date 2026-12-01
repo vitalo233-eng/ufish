@@ -5,6 +5,10 @@ xwayland
 xdg-user-dirs
 
 # Live system
+initramfs-tools
+live-boot
+live-config
+live-config-systemd
 live-tools
 user-setup
 sudo
@@ -115,9 +119,8 @@ fonts-noto-cjk
 fonts-noto-mono
 fonts-noto-color-emoji
 
-# Utility
-chromium
-chromium-sandbox
+# Browser & utilities (Firefox native .deb from Mozilla APT repo)
+firefox
 fastfetch
 
 # Installer, with the boot loader programs it puts on the disk

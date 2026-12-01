@@ -1,0 +1,36 @@
+#!/bin/sh
+
+set -e
+
+# Rebrand OS metadata to UFish 26.10 while preserving VERSION_CODENAME=stonking
+# and ID_LIKE=ubuntu so APT, cutefish-installer, and Ubuntu tooling work cleanly.
+cat > /usr/lib/os-release << 'EOF'
+PRETTY_NAME="UFish 26.10"
+NAME="UFish"
+VERSION_ID="26.10"
+VERSION="26.10 (Stonking Stingray)"
+VERSION_CODENAME=stonking
+ID=ufish
+ID_LIKE=ubuntu
+HOME_URL="https://vitalo233-eng.github.io/ufish/"
+SUPPORT_URL="https://github.com/vitalo233-eng/ufish/issues"
+BUG_REPORT_URL="https://github.com/vitalo233-eng/ufish/issues"
+UBUNTU_CODENAME=stonking
+EOF
+
+ln -sf ../usr/lib/os-release /etc/os-release
+
+cat > /etc/lsb-release << 'EOF'
+DISTRIB_ID=UFish
+DISTRIB_RELEASE=26.10
+DISTRIB_CODENAME=stonking
+DISTRIB_DESCRIPTION="UFish 26.10"
+EOF
+
+printf 'UFish 26.10 \\n \\l\n\n' > /etc/issue
+printf 'UFish 26.10\n' > /etc/issue.net
+
+mkdir -p /etc/default/grub.d
+cat > /etc/default/grub.d/99-ufish.cfg << 'EOF'
+GRUB_DISTRIBUTOR="UFish"
+EOF

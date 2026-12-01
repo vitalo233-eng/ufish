@@ -20,8 +20,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  SUITE: trixie-nightly
-  BUCKET: cutefish-deb
+  SUITE: stonking-nightly
+  UBUNTU_IMAGE: ubuntu:26.10
+  PAGES_BASE: https://vitalo233-eng.github.io/ufish
 
 jobs:
   changes:
@@ -34,7 +35,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
       - name: Compare with the published build
         id: compare
@@ -53,7 +54,7 @@ jobs:
           # publish; a push or a manual run always builds.
           changed=true
           if [[ "$GITHUB_EVENT_NAME" == schedule ]] \
-             && curl -fsSL "https://download.cutefish.org/debian/dists/$SUITE/commits" | cmp -s - commits; then
+             && curl -fsSL "$PAGES_BASE/apt/dists/$SUITE/commits" 2>/dev/null | cmp -s - commits; then
             changed=false
             echo "Nothing changed since the last publish." >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -67,7 +68,7 @@ jobs:
 
   # Every architecture builds the same commits, the ones listed above.
   build:
-    name: Debian 13 ${{ matrix.arch }}
+    name: Ubuntu 26.10 ${{ matrix.arch }}
     needs: changes
     if: needs.changes.outputs.changed == 'true'
     runs-on: ${{ matrix.runner }}
@@ -87,7 +88,7 @@ jobs:
           df -h /
 
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
         with:
           path: packaging
 
@@ -104,7 +105,7 @@ jobs:
 
       # Skia's GN binary is built for the runner's architecture.
       - name: Cache Skia
-        uses: actions/cache@v6
+        uses: actions/cache@v4
         with:
           path: cutefish-toolkit/third_party/skia
           key: skia-${{ matrix.arch }}-${{ hashFiles('cutefish-toolkit/scripts/fetch-skia.sh') }}
@@ -123,7 +124,8 @@ jobs:
             -v "$PWD:/work" \
             -w /work \
             -e BUILD \
-            debian:trixie \
+            -e DEBIAN_FRONTEND=noninteractive \
+            "$UBUNTU_IMAGE" \
             bash -euo pipefail -c '
               apt-get update
               apt-get install -y --no-install-recommends \
@@ -136,7 +138,7 @@ jobs:
                 minisign \
                 xz-utils
 
-              # cutefish-ghostty-vt builds with a pinned Zig, which Debian does not package.
+              # cutefish-ghostty-vt builds with a pinned Zig.
               export PATH="$(packaging/debian/cutefish-ghostty-vt/fetch-zig.sh /opt):$PATH"
 
               git config --global --add safe.directory "*"
@@ -145,7 +147,7 @@ jobs:
           sudo chown -R "$(id -u):$(id -g)" packaging/out
 
       - name: Upload packages
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: packages-${{ matrix.arch }}
           path: |
@@ -172,7 +174,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
         with:
           path: packaging
 
@@ -184,10 +186,10 @@ jobs:
 
       - name: Cache the packages
         id: cache
-        uses: actions/cache@v6
+        uses: actions/cache@v4
         with:
           path: packaging/out/debian
-          key: webkit-${{ matrix.arch }}-${{ steps.commit.outputs.commit }}-${{ hashFiles('packaging/debian/cutefish-webkit/**', 'packaging/debian/build.sh') }}
+          key: webkit-26.10-${{ matrix.arch }}-${{ steps.commit.outputs.commit }}-${{ hashFiles('packaging/debian/cutefish-webkit/**', 'packaging/debian/build.sh') }}
 
       - name: Free disk space
         if: steps.cache.outputs.cache-hit != 'true'
@@ -213,7 +215,8 @@ jobs:
             -v "$PWD:/work" \
             -w /work \
             -e BUILD \
-            debian:trixie \
+            -e DEBIAN_FRONTEND=noninteractive \
+            "$UBUNTU_IMAGE" \
             bash -euo pipefail -c '
               apt-get update
               apt-get install -y --no-install-recommends \
@@ -231,7 +234,7 @@ jobs:
           rm -f packaging/out/debian/*-dbgsym_*
 
       - name: Upload packages
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: webkit-${{ matrix.arch }}
           path: packaging/out/debian/*
@@ -249,18 +252,18 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
         with:
           path: packaging
 
       - name: Download packages
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@v4
         with:
           pattern: packages-*
           path: out
 
       - name: Download WebKit
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@v4
         with:
           pattern: webkit-*
           path: out
@@ -271,8 +274,6 @@ jobs:
             cp "out/webkit-$arch"/* "out/packages-$arch/"
           done
 
-      # The amd64 build provides the sources and the Architecture: all
-      # packages.
       - name: Index
         env:
           SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
@@ -282,7 +283,8 @@ jobs:
             -w /work \
             -e SIGNING_KEY \
             -e SUITE \
-            debian:trixie \
+            -e DEBIAN_FRONTEND=noninteractive \
+            "$UBUNTU_IMAGE" \
             bash -euo pipefail -c '
               apt-get update
               apt-get install -y --no-install-recommends \
@@ -293,9 +295,9 @@ jobs:
 
               if [[ -n "$SIGNING_KEY" ]]; then
                 gpg --batch --import <<< "$SIGNING_KEY"
-                packaging/debian/publish.sh --sign "$SUITE" repo out/packages-amd64 out/packages-arm64
+                packaging/debian/publish.sh --sign --binaries-only "$SUITE" repo out/packages-amd64 out/packages-arm64
               else
-                packaging/debian/publish.sh "$SUITE" repo out/packages-amd64 out/packages-arm64
+                packaging/debian/publish.sh --binaries-only "$SUITE" repo out/packages-amd64 out/packages-arm64
               fi
             '
 
@@ -306,33 +308,30 @@ jobs:
           sudo chown -R "$(id -u):$(id -g)" repo
           echo "$COMMITS" > "repo/dists/$SUITE/commits"
           (cd repo && find "pool/$SUITE" -type f | sort | xargs sha256sum) > "repo/dists/$SUITE/SHA256SUMS"
+          du -sh repo
           cat "repo/dists/$SUITE/SHA256SUMS"
           {
             echo "## Commits"
             echo '```'
             cat "repo/dists/$SUITE/commits"
             echo '```'
-            echo "## SHA-256"
-            echo '```'
-            cat "repo/dists/$SUITE/SHA256SUMS"
-            echo '```'
+            echo "## Repository size"
+            du -sh repo
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Attest
-        uses: actions/attest-build-provenance@v4
+        uses: actions/attest-build-provenance@v2
         with:
           subject-checksums: repo/dists/${{ env.SUITE }}/SHA256SUMS
 
       - name: Upload repository
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
-          name: cutefish-debian-13
+          name: ufish-ubuntu-26.10
           path: repo/
           if-no-files-found: error
           retention-days: 7
 
-  # A clean system on each architecture installs the desktop from the new
-  # repository, checking its signature too, before anything is published.
   install:
     name: Install ${{ matrix.arch }}
     needs: repository
@@ -347,87 +346,72 @@ jobs:
 
     steps:
       - name: Download repository
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@v4
         with:
-          name: cutefish-debian-13
+          name: ufish-ubuntu-26.10
           path: repo
 
       - name: Install
         run: |
           signed=trusted=yes
           if [[ -f "repo/dists/$SUITE/InRelease" ]]; then
-            signed=signed-by=/repo/cutefish.asc
+            signed=signed-by=/repo/ufish.asc
           fi
           docker run --rm \
             -v "$PWD/repo:/repo:ro" \
             -e SUITE \
             -e SIGNED="$signed" \
             -e DEBIAN_FRONTEND=noninteractive \
-            debian:trixie \
+            "$UBUNTU_IMAGE" \
             bash -euo pipefail -c '
-              echo "deb [$SIGNED] file:/repo $SUITE main" > /etc/apt/sources.list.d/cutefish.list
+              echo "deb [$SIGNED] file:/repo $SUITE main" > /etc/apt/sources.list.d/ufish.list
               apt-get update
               apt-get install -y cutefish-desktop cutefish-webkit
               dpkg -l | grep cutefish
             '
 
   publish:
-    name: Publish
+    name: Publish to GitHub Pages
     needs: install
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pages: write
+      id-token: write
       actions: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
         with:
           path: packaging
 
       - name: Download repository
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@v4
         with:
-          name: cutefish-debian-13
-          path: repo
+          name: ufish-ubuntu-26.10
+          path: site/apt
 
-      - name: Publish
-        env:
-          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: auto
+      - name: Build website
         run: |
-          if [[ -z "$R2_ACCOUNT_ID" || ! -f repo/dists/$SUITE/InRelease ]]; then
-            echo "R2 or the signing key is not configured; skipping."
-            exit 0
-          fi
-          s3() { aws s3 --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" "$@"; }
+          packaging/web/index.sh > site/index.html
+          cp packaging/web/favicon.svg site/favicon.svg
+          touch site/.nojekyll
+          du -sh site
 
-          # New packages go up before the indexes that name them, and old
-          # ones are removed only after the indexes stop naming them.
-          s3 sync "repo/pool/$SUITE" "s3://$BUCKET/debian/pool/$SUITE"
-          s3 sync "repo/dists/$SUITE" "s3://$BUCKET/debian/dists/$SUITE" --delete
-          s3 cp repo/cutefish.asc "s3://$BUCKET/debian/cutefish.asc"
-          packaging/web/publish.sh "$BUCKET"
-          s3 sync "repo/pool/$SUITE" "s3://$BUCKET/debian/pool/$SUITE" --delete
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
 
-      # A run started with the workflow's own token is the one kind that may
-      # start another workflow.
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
       - name: Build the ISO
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run iso.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
-
-      # A repository built on the packages published here rebuilds its own
-      # once they are out; it and the token that may start it are secrets.
-      - name: Start the build that follows
-        env:
-          GH_TOKEN: ${{ secrets.FOLLOW_UP_TOKEN }}
-          REPOSITORY: ${{ secrets.FOLLOW_UP_REPOSITORY }}
-        run: |
-          if [[ -z "$GH_TOKEN" || -z "$REPOSITORY" ]]; then
-            echo "No build follows this one; skipping."
-            exit 0
-          fi
-          gh workflow run package.yml --repo "$REPOSITORY" --ref main -f only-when-changed=true

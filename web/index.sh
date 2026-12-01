@@ -1,157 +1,133 @@
 #!/usr/bin/env bash
-# Writes the front page of download.cutefish.org to standard output, with
-# one download per published ISO: NAME.iso of SIZE bytes for ARCH, built at
-# DATE.
-#
-#   web/index.sh [ARCH NAME SIZE DATE]...
+# Writes the front page of UFish 26.10 Downloads (GitHub Pages) to stdout.
+# Live ISO download links are populated client-side from the GitHub Releases
+# API (tag: nightly) so new ISOs appear immediately after iso.yml publishes.
 set -Eeuo pipefail
 
-FINGERPRINT="5F52 7F0C B976 4BA0 AF99  BAE5 F4A4 30BC 9E10 91A7"
-BLOG="https://cutefish.org/blog/how-cutefish-is-built/"
-VERSION="$(awk '$1 == "cutefish-desktop" { print $2 }' "$(dirname "$0")/../versions")"
+FINGERPRINT="A060 6FB8 ACBC 2561 D038  5E51 EBA6 07F8 BFC8 5FD3"
+REPO="vitalo233-eng/ufish"
+BASE_URL="https://vitalo233-eng.github.io/ufish"
 
-header() {
-  cat << EOF
-<!doctype html>
+cat << EOF
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>$1</title>
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<title>UFish 26.10 Downloads</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <style>
-:root {
-  color-scheme: light dark;
-  --background: #ffffff;
-  --alternate-background: #f2f4f5;
-  --text: #323238;
-  --secondary-text: #64646e;
-  --highlight: #3385ff;
-  --separator: rgba(100, 100, 110, 0.1);
-  font-family: "Noto Sans", system-ui, sans-serif;
-  line-height: 1.7;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #1c1c1d;
-    --alternate-background: #3c3c3d;
-    --text: #ffffff;
-    --secondary-text: #888888;
-    --separator: rgba(136, 136, 136, 0.3);
+  :root { color-scheme: light dark; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    line-height: 1.6;
+    margin: 0;
+    padding: 2rem 1.25rem;
   }
-}
-body { margin: 0; background: var(--background); color: var(--text); -webkit-font-smoothing: antialiased; }
-main { max-width: 640px; margin: 0 auto; padding: 48px 24px 64px; }
-h1, h2 { font-weight: 600; line-height: 1.25; letter-spacing: -0.015em; }
-h1 { font-size: 2rem; margin: 0 0 8px; }
-h2 { font-size: 1.25rem; margin: 40px 0 8px; }
-p { margin: 8px 0; }
-.lead { color: var(--secondary-text); }
-a { color: var(--highlight); text-decoration: none; }
-a:hover { text-decoration: underline; }
-pre { background: var(--alternate-background); border-radius: 10px; padding: 12px 16px; overflow-x: auto; font-size: 0.875rem; line-height: 1.6; }
-code { font-family: ui-monospace, "Noto Sans Mono", monospace; }
-.file { background: var(--alternate-background); border-radius: 10px; padding: 16px; margin: 16px 0; }
-.file .name { font-weight: 600; word-break: break-all; }
-.file .meta { color: var(--secondary-text); font-size: 0.875rem; }
-footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--separator); color: var(--secondary-text); font-size: 0.875rem; }
+  main { max-width: 46rem; margin: 0 auto; }
+  h1 { margin: 0 0 0.5rem; font-size: 2rem; }
+  h2 { margin: 2rem 0 0.75rem; font-size: 1.25rem; }
+  .lead { opacity: 0.8; margin-top: 0; }
+  .file {
+    border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+    border-radius: 0.75rem;
+    padding: 0.9rem 1.1rem;
+    margin: 0.75rem 0;
+  }
+  .file .name { font-weight: 600; word-break: break-all; }
+  .file .meta { font-size: 0.875rem; opacity: 0.75; margin-top: 0.25rem; }
+  pre {
+    overflow-x: auto;
+    padding: 0.9rem 1.1rem;
+    border-radius: 0.65rem;
+    background: color-mix(in srgb, currentColor 7%, transparent);
+  }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9rem; }
+  a { color: #0b74de; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  footer { margin-top: 3rem; opacity: 0.7; font-size: 0.875rem; }
 </style>
 </head>
 <body>
 <main>
-EOF
-}
+<h1>UFish 26.10 Downloads</h1>
+<p class="lead">Live ISOs and APT repository for <strong>UFish 26.10</strong> — based on
+Ubuntu 26.10 (Stonking Stingray) with Cutefish Desktop and native Firefox.</p>
 
-footer() {
-  cat << EOF
-<footer>
-Built and published by
-<a href="https://github.com/cutefishos/packaging/actions">GitHub Actions</a>
-from <a href="https://github.com/cutefishos/packaging">cutefishos/packaging</a>.
-See <a href="$BLOG">how Cutefish packages are built</a>.
-</footer>
-</main>
-<script>
-// Build times are written in UTC; the reader's browser knows their time zone.
-for (const time of document.querySelectorAll("time[datetime]")) {
-  time.textContent = new Date(time.dateTime).toLocaleString("en-US", {
-    year: "numeric", month: "long", day: "numeric",
-    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-  });
-}
-</script>
-</body>
-</html>
-EOF
-}
+<h2>UFish 26.10 Nightly ISO (amd64 &amp; arm64)</h2>
+<p>Boot from USB to try UFish 26.10 and install it to disk. Images are published to
+<a href="https://github.com/$REPO/releases/tag/nightly">GitHub Releases (nightly)</a>.</p>
 
-root() {
-  header "Cutefish Downloads"
-  cat << EOF
-<h1>Cutefish Downloads</h1>
-<p class="lead">Live ISOs of Cutefish and the APT repository of Cutefish
-Desktop, built from the latest code every night. Nothing here is an official
-release yet.</p>
+<div id="isos">
+  <div class="file">
+    <div class="name"><a href="https://github.com/$REPO/releases/tag/nightly">Browse latest nightly ISOs on GitHub Releases</a></div>
+    <div class="meta">Loading latest amd64 / arm64 build metadata…</div>
+  </div>
+</div>
 
-<h2>Cutefish $VERSION nightly ISO</h2>
-<p>The newest live ISO of Cutefish $VERSION on Debian 13, built from the latest code: try
-Cutefish from a USB stick and install it from there. It is meant for testing;
-only the newest one is kept.</p>
-EOF
-  while (( $# >= 4 )); do
-    iso_file "$1" "$2" "$3" "$4"
-    shift 4
-  done
-  cat << EOF
-<p>Compare the checksum, then verify that the ISO was built by the Cutefish
-workflow and not changed since, with the
-<a href="https://cli.github.com/">GitHub CLI</a> 2.49 or later:</p>
-<pre><code>sha256sum -c NAME.iso.sha256
-gh attestation verify NAME.iso --repo cutefishos/packaging</code></pre>
-<p><a href="/iso/nightly/LATEST-amd64">LATEST-amd64</a> and
-<a href="/iso/nightly/LATEST-arm64">LATEST-arm64</a> always name the newest ISO,
-for scripts.</p>
-
-<h2>APT repository for Debian 13</h2>
-<p>To add Cutefish Desktop to Debian 13 (trixie) on amd64 or arm64, download the key,
-check that its fingerprint is the one below, and add the repository:</p>
-<pre><code>sudo curl -fsSLo /etc/apt/keyrings/cutefish.asc https://download.cutefish.org/debian/cutefish.asc
-gpg --show-keys /etc/apt/keyrings/cutefish.asc
-echo "deb [signed-by=/etc/apt/keyrings/cutefish.asc] https://download.cutefish.org/debian trixie-nightly main" \\
-  | sudo tee /etc/apt/sources.list.d/cutefish.list
+<h2>APT repository for Ubuntu 26.10 (stonking)</h2>
+<p>To install Cutefish Desktop on an existing Ubuntu 26.10 (<code>amd64</code> or <code>arm64</code>) system:</p>
+<pre><code>sudo curl -fsSLo /etc/apt/keyrings/ufish.asc $BASE_URL/apt/ufish.asc
+gpg --show-keys /etc/apt/keyrings/ufish.asc
+echo "deb [signed-by=/etc/apt/keyrings/ufish.asc] $BASE_URL/apt stonking-nightly main" \\
+  | sudo tee /etc/apt/sources.list.d/ufish.list
 sudo apt update
 sudo apt install cutefish-desktop</code></pre>
 
 <h2>Signing key</h2>
-<pre><code>Cutefish Archive &lt;reionwong@gmail.com&gt;
+<pre><code>UFish Archive &lt;ufish@users.noreply.github.com&gt;
 ed25519, fingerprint $FINGERPRINT</code></pre>
-<p>Only the build workflow can sign with it.</p>
 
-<h2>What went into the packages</h2>
-<p><a href="/debian/dists/trixie-nightly/commits">commits</a> lists the commit of every
-project the newest build used, and
-<a href="/debian/dists/trixie-nightly/SHA256SUMS">SHA256SUMS</a> the checksum of every
-file it made. Each file also has a
-<a href="https://github.com/cutefishos/packaging/attestations">build provenance attestation</a>.</p>
+<h2>Build transparency</h2>
+<p><a href="apt/dists/stonking-nightly/commits">commits</a> lists the exact upstream commit of every
+Cutefish component in the latest build, and
+<a href="apt/dists/stonking-nightly/SHA256SUMS">SHA256SUMS</a> lists every package checksum.</p>
+
+<footer>
+Built and published by
+<a href="https://github.com/$REPO/actions">GitHub Actions</a>
+from <a href="https://github.com/$REPO">$REPO</a>.
+Upstream desktop: <a href="https://github.com/cutefishos">cutefishos</a>.
+</footer>
+</main>
+<script>
+(async () => {
+  const container = document.getElementById("isos");
+  try {
+    const res = await fetch("https://api.github.com/repos/$REPO/releases/tags/nightly");
+    if (!res.ok) throw new Error("No nightly release yet");
+    const rel = await res.json();
+    const assets = rel.assets || [];
+    const byName = Object.fromEntries(assets.map(a => [a.name, a]));
+    const isos = assets.filter(a => a.name.endsWith(".iso")).sort((a, b) => a.name.localeCompare(b.name));
+    if (!isos.length) throw new Error("No ISO assets yet");
+    container.innerHTML = "";
+    for (const iso of isos) {
+      const base = iso.name.replace(/\.iso$/, "");
+      const sha = byName[iso.name + ".sha256"];
+      const pkgs = byName[base + ".packages"];
+      const archMatch = base.match(/-(amd64|arm64)$/);
+      const arch = archMatch ? archMatch[1] : "unknown";
+      const gb = (iso.size / 1e9).toFixed(2) + " GB";
+      const dt = new Date(iso.updated_at).toLocaleString("en-US", {
+        year: "numeric", month: "long", day: "numeric",
+        hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+      });
+      const div = document.createElement("div");
+      div.className = "file";
+      div.innerHTML =
+        '<div class="name"><a href="' + iso.browser_download_url + '">' + iso.name + '</a></div>' +
+        '<div class="meta">' + arch + ' &middot; ' + gb + ' &middot; built ' + dt +
+        (sha ? ' &middot; <a href="' + sha.browser_download_url + '">SHA-256</a>' : '') +
+        (pkgs ? ' &middot; <a href="' + pkgs.browser_download_url + '">package list</a>' : '') +
+        '</div>';
+      container.appendChild(div);
+    }
+  } catch (e) {
+    // Keep fallback link to GitHub Releases
+  }
+})();
+</script>
+</body>
+</html>
 EOF
-  footer
-}
-
-iso_file() {
-  local arch="$1" name="$2" size="$3" built stamp human
-  built="$(date -u -d "$4" '+%B %-d, %Y, %H:%M UTC')"
-  stamp="$(date -u -d "$4" '+%Y-%m-%dT%H:%M:%SZ')"
-  human="$(awk -v b="$size" 'BEGIN { printf "%.2f GB", b / 1e9 }')"
-
-  cat << EOF
-<div class="file">
-<div class="name"><a href="/iso/nightly/$name.iso">$name.iso</a></div>
-<div class="meta">$arch &middot; $human &middot; built <time datetime="$stamp">$built</time> &middot;
-<a href="/iso/nightly/$name.iso.sha256">SHA-256</a> &middot;
-<a href="/iso/nightly/$name.packages">package list</a></div>
-</div>
-EOF
-}
-
-(( $# % 4 == 0 )) || { echo "Usage: web/index.sh [ARCH NAME SIZE DATE]..." >&2; exit 1; }
-root "$@"
