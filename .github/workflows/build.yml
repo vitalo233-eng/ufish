@@ -17,7 +17,7 @@ permissions:
 
 concurrency:
   group: packages
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 env:
   SUITE: stonking-nightly
@@ -156,94 +156,9 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # WebKit takes hours to build, so it has a job of its own and is rebuilt
-  # only when its commit or its packaging changes.
-  webkit:
-    name: WebKit ${{ matrix.arch }}
-    needs: changes
-    if: needs.changes.outputs.changed == 'true'
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 360
-    strategy:
-      matrix:
-        include:
-          - arch: amd64
-            runner: ubuntu-24.04
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          path: packaging
-
-      - name: Find the commit
-        id: commit
-        env:
-          COMMITS: ${{ needs.changes.outputs.commits }}
-        run: echo "commit=$(echo "$COMMITS" | awk '$1 == "cutefish-webkit" { print $2 }')" >> "$GITHUB_OUTPUT"
-
-      - name: Cache the packages
-        id: cache
-        uses: actions/cache@v4
-        with:
-          path: packaging/out/debian
-          key: webkit-26.10-${{ matrix.arch }}-${{ steps.commit.outputs.commit }}-${{ hashFiles('packaging/debian/cutefish-webkit/**', 'packaging/debian/build.sh') }}
-
-      - name: Free disk space
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache
-          df -h /
-
-      - name: Check out WebKit
-        if: steps.cache.outputs.cache-hit != 'true'
-        env:
-          COMMIT: ${{ steps.commit.outputs.commit }}
-        run: |
-          git init --quiet cutefish-webkit
-          git -C cutefish-webkit fetch --quiet --depth 1 https://github.com/cutefishos/cutefish-webkit.git "$COMMIT"
-          git -C cutefish-webkit checkout --quiet --detach FETCH_HEAD
-
-      - name: Build
-        if: steps.cache.outputs.cache-hit != 'true'
-        env:
-          BUILD: ${{ needs.changes.outputs.build }}
-        run: |
-          docker run --rm \
-            -v "$PWD:/work" \
-            -w /work \
-            -e BUILD \
-            -e DEBIAN_FRONTEND=noninteractive \
-            "$UBUNTU_IMAGE" \
-            bash -euo pipefail -c '
-              apt-get update
-              apt-get install -y --no-install-recommends \
-                build-essential \
-                ca-certificates \
-                devscripts \
-                equivs \
-                git \
-                xz-utils
-
-              git config --global --add safe.directory "*"
-              packaging/debian/build.sh --install --snapshot --build "$BUILD" cutefish-webkit
-            '
-          sudo chown -R "$(id -u):$(id -g)" packaging/out
-          rm -f packaging/out/debian/*-dbgsym_*
-
-      - name: Upload packages
-        uses: actions/upload-artifact@v4
-        with:
-          name: webkit-${{ matrix.arch }}
-          path: packaging/out/debian/*
-          if-no-files-found: error
-          retention-days: 7
-
   repository:
     name: Repository
-    needs: [changes, build, webkit]
+    needs: [changes, build]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -261,18 +176,6 @@ jobs:
         with:
           pattern: packages-*
           path: out
-
-      - name: Download WebKit
-        uses: actions/download-artifact@v4
-        with:
-          pattern: webkit-*
-          path: out
-
-      - name: Add WebKit
-        run: |
-          for arch in amd64 arm64; do
-            cp "out/webkit-$arch"/* "out/packages-$arch/"
-          done
 
       - name: Index
         env:
@@ -366,7 +269,7 @@ jobs:
             bash -euo pipefail -c '
               echo "deb [$SIGNED] file:/repo $SUITE main" > /etc/apt/sources.list.d/ufish.list
               apt-get update
-              apt-get install -y cutefish-desktop cutefish-webkit
+              apt-get install -y cutefish-desktop cutefish-computer-use cutefish-installer
               dpkg -l | grep cutefish
             '
 
