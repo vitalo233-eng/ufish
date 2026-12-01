@@ -96,6 +96,9 @@ jobs:
               curl -fsSLo /tmp/debootstrap.deb "http://archive.ubuntu.com/ubuntu/$debootstrap_path"
               dpkg -i /tmp/debootstrap.deb
               rm -f /tmp/debootstrap.deb
+              # Work around debootstrap+Docker+rust-coreutils bug: proc->/proc symlink breaks /proc/self/exe before setup_proc
+              sed -i 's/if doing_variant fakechroot || \[ "\$CONTAINER" = "docker" \]; then/if doing_variant fakechroot; then/' /usr/share/debootstrap/scripts/gutsy
+              sed -i 's/^\tin_target \/bin\/true$/\tif ! doing_variant fakechroot; then setup_proc; fi\n\tin_target \/bin\/true/' /usr/share/debootstrap/scripts/gutsy
               if [[ ! -e /usr/share/debootstrap/scripts/stonking ]]; then
                 ln -s gutsy /usr/share/debootstrap/scripts/stonking
               fi
