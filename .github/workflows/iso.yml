@@ -85,12 +85,17 @@ jobs:
               apt-get install -y --no-install-recommends \
                 apt-utils \
                 ca-certificates \
+                curl \
                 debootstrap \
                 gnupg \
                 live-build \
                 ubuntu-archive-keyring
 
-              # Teach debootstrap about Ubuntu 26.10 (stonking)
+              # Ubuntu 26.10 (stonking) uses SHA512-only InRelease; install Ubuntu 26.10 debootstrap
+              debootstrap_deb="$(curl -fsSL http://archive.ubuntu.com/ubuntu/pool/main/d/debootstrap/ | grep -oE 'debootstrap_1\.0\.14[0-9]+ubuntu[0-9]+_all\.deb' | sort -V | tail -n1)"
+              curl -fsSLo /tmp/debootstrap.deb "http://archive.ubuntu.com/ubuntu/pool/main/d/debootstrap/$debootstrap_deb"
+              dpkg -i /tmp/debootstrap.deb
+              rm -f /tmp/debootstrap.deb
               if [[ ! -e /usr/share/debootstrap/scripts/stonking ]]; then
                 ln -s gutsy /usr/share/debootstrap/scripts/stonking
               fi
