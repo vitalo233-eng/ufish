@@ -3,8 +3,17 @@
 set -e
 
 if [ "$1" = configure ]; then
-	if ! grep -q '^Theme=' /etc/plymouth/plymouthd.conf 2>/dev/null; then
-		plymouth-set-default-theme cutefish-logo
+	if command -v plymouth-set-default-theme >/dev/null 2>&1; then
+		if ! grep -q '^Theme=' /etc/plymouth/plymouthd.conf 2>/dev/null; then
+			plymouth-set-default-theme cutefish-logo
+		fi
+	else
+		update-alternatives --install \
+			/usr/share/plymouth/themes/default.plymouth default.plymouth \
+			/usr/share/plymouth/themes/cutefish-logo/cutefish-logo.plymouth 150
+		update-alternatives --install \
+			/usr/share/plymouth/themes/text.plymouth text.plymouth \
+			/usr/share/plymouth/themes/cutefish-text/cutefish-text.plymouth 150
 	fi
 
 	if command -v update-initramfs >/dev/null 2>&1; then
