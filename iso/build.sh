@@ -57,6 +57,9 @@ lb config \
     --iso-volume "UFish 26.10" \
     --bootappend-live "boot=live components quiet loglevel=3 splash plymouth.force-scale=1 username=ufish hostname=ufish nouveau.atomic=1"
 
+# Keep ISO well under GitHub Releases' 2 GiB single-file limit (linux-firmware is large).
+export MKSQUASHFS_OPTIONS="${MKSQUASHFS_OPTIONS:--comp xz}"
+
 lb build
 
 if [[ ! -f "$ISO" ]]; then
