@@ -46,7 +46,7 @@ lb config \
     --mirror-binary "$MIRROR" \
     --security false \
     --updates false \
-    --keyring-packages ubuntu-archive-keyring \
+    --keyring-packages ubuntu-keyring \
     --linux-packages linux-image \
     --linux-flavours generic \
     --archive-areas "main restricted universe multiverse" \
